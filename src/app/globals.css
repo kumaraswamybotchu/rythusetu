@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-telugu), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --color-bg: #F7F8F5;
+  --color-surface: #FFFFFF;
+  --color-border: #E2E6DE;
+  --color-ink: #1C241E;
+  --color-muted: #526056;
+  --color-farmer: #1B5E20;
+  --color-consumer: #1D4ED8;
+  --color-bulk: #0F766E;
+  --color-coordinator: #B45309;
+}
+
+html,
+body {
+  background-color: #F7F8F5;
+  color: #1C241E;
+  font-family: var(--font-inter), var(--font-telugu), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Generous line height prevents Telugu and Devanagari matra/vowel clipping. */
+html[lang="te"] body,
+html[lang="hi"] body {
+  line-height: 1.65;
+}
+
+html[lang="te"] h1,
+html[lang="te"] h2,
+html[lang="te"] h3,
+html[lang="hi"] h1,
+html[lang="hi"] h2,
+html[lang="hi"] h3 {
+  line-height: 1.4;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+.touch-target {
+  min-height: 44px;
+}
