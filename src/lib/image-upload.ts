@@ -1,4 +1,3 @@
-import type { ProduceCategory } from "@/types/marketplace";
 import { createSupabaseBrowserClient } from "./supabase/client";
 
 export const PRODUCE_IMAGES_BUCKET = "produce-images";
@@ -16,14 +15,10 @@ const CROP_FALLBACK_RULES: Array<{ keyword: string; path: string }> = [
   { keyword: "banana", path: "/crops/banana.jpg" },
 ];
 
-export function getCropFallbackImage(
-  variety: string,
-  category?: ProduceCategory
-): string {
+export function getCropFallbackImage(variety: string): string | null {
   const lower = variety.trim().toLowerCase();
   const match = CROP_FALLBACK_RULES.find((r) => lower.includes(r.keyword));
-  if (match) return match.path;
-  return category === "fruits" ? "/crops/mango.jpg" : "/crops/tomato.jpg";
+  return match ? match.path : null;
 }
 
 function loadImageElement(file: File): Promise<HTMLImageElement> {

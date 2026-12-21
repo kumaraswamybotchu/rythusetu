@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Sprout } from "lucide-react";
 import type { ProduceCategory } from "@/types/marketplace";
 import { getCropFallbackImage } from "@/lib/image-upload";
 
@@ -8,7 +9,6 @@ export function CropImage({
   src,
   alt,
   variety,
-  category,
   className,
 }: {
   src?: string | null;
@@ -17,7 +17,7 @@ export function CropImage({
   category?: ProduceCategory;
   className?: string;
 }) {
-  const fallback = getCropFallbackImage(variety, category);
+  const fallback = getCropFallbackImage(variety);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -25,6 +25,18 @@ export function CropImage({
   }, [src]);
 
   const effectiveSrc = !src || failed ? fallback : src;
+
+  if (!effectiveSrc) {
+    return (
+      <div
+        role="img"
+        aria-label={alt}
+        className={`flex items-center justify-center bg-[#ECEFE8] text-[#526056] ${className ?? ""}`}
+      >
+        <Sprout className="h-7 w-7 opacity-60" />
+      </div>
+    );
+  }
 
   return (
     <img

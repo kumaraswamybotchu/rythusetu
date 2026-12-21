@@ -1,31 +1,42 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, ImagePlus, Trash2 } from "lucide-react";
+import {
+  Camera,
+  CheckCircle2,
+  ChevronDown,
+  ImagePlus,
+  Sprout,
+  Trash2,
+} from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
 import { createListing } from "@/lib/marketplace-api";
 import { getCropFallbackImage, uploadProduceImage } from "@/lib/image-upload";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import {
-  MANDALS,
-  cleanPhone,
-  formatInr,
-  getTranslatedCropName,
-} from "@/lib/format";
+import { MANDALS, cleanPhone, findCropByVariety, formatInr } from "@/lib/format";
 import type { ProduceCategory } from "@/types/marketplace";
 
+function inferCategory(name: string): ProduceCategory {
+  const lower = name.trim().toLowerCase();
+  if (lower.includes("mango") || lower.includes("banana")) return "fruits";
+  return "vegetables";
+}
+
 export default function FarmerSellPage() {
-  const { lang, t } = useLanguage();
+  const { t } = useLanguage();
   const { state, profile } = useMarketplace();
 
-  const [category, setCategory] = useState<ProduceCategory>("vegetables");
-  const [variety, setVariety] = useState("");
+  // Essential visible fields only (unit automatically defaults to kg).
+  const [productName, setProductName] = useState("");
   const [price, setPrice] = useState("");
   const [qty, setQty] = useState("");
-  const [village, setVillage] = useState(profile?.village || "");
-  const [mandal, setMandal] = useState<string>(profile?.mandal || MANDALS[0]);
-  const [phone, setPhone] = useState(profile?.phone || "");
+
+  // Optional fields collapsed under "More options (optional)" with safe defaults.
+  const [categoryOverride, setCategoryOverride] = useState<"" | ProduceCategory>("");
+  const [village, setVillage] = useState("");
+  const [mandal, setMandal] = useState("");
+  const [phone, setPhone] = useState("");
   const [codEnabled, setCodEnabled] = useState(true);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -45,18 +56,18 @@ export default function FarmerSellPage() {
     };
   }, [photoPreview]);
 
-  const varieties = useMemo(() => {
-    if (!state) return [];
-    return state.daily_prices.filter((d) => d.category === category);
-  }, [state, category]);
+  const matchedRef = useMemo(() => {
+    if (!state || !productName.trim()) return undefined;
+    return findCropByVariety(state.daily_prices, productName);
+  }, [state, productName]);
 
   if (!state || !profile) return null;
 
-  const selectedRef =
-    varieties.find((v) => v.item_name_en === variety) || varieties[0];
-  const effectiveVariety = variety || selectedRef?.item_name_en || "";
-  const defaultCropImage =
-    selectedRef?.image_url || getCropFallbackImage(effectiveVariety, category);
+  const trimmedName = productName.trim();
+  const localFallback = trimmedName
+    ? matchedRef?.image_url || getCropFallbackImage(trimmedName)
+    : null;
+  const previewSrc = photoPreview || localFallback;
 
   const clearInputs = () => {
     if (cameraInputRef.current) cameraInputRef.current.value = "";
@@ -74,7 +85,7 @@ export default function FarmerSellPage() {
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    // Reset input immediately so the user can re-select the exact same photo later.
+    // Reset input immediately so the user can re-select the same photo later.
     e.target.value = "";
     if (!file) return;
 
@@ -91,26 +102,25 @@ export default function FarmerSellPage() {
     setError("");
     setSuccess(false);
 
+    const name = productName.trim();
     const numPrice = Number(price);
     const numQty = Number(qty);
-    if (!effectiveVariety) {
-      setError("Please select a harvested variety.");
+
+    if (!name) {
+      setError(t("farmer.productNameRequired"));
       return;
     }
-    if (!numPrice || numPrice <= 0) {
+    if (!Number.isFinite(numPrice) || numPrice <= 0) {
       setError("Enter a valid price per kg.");
       return;
     }
-    if (!numQty || numQty <= 0) {
-      setError("Enter a valid available quantity in kg.");
-      return;
-    }
-    if (!village.trim()) {
-      setError("Please confirm your village name.");
+    if (!Number.isFinite(numQty) || numQty <= 0) {
+      setError("Enter a valid quantity in kg.");
       return;
     }
 
-    let finalPhotoUrl = defaultCropImage;
+    // Only default to a local crop photo when it matches one of the 7 bundled assets.
+    let finalPhotoUrl = matchedRef?.image_url || getCropFallbackImage(name) || "";
     if (selectedFile) {
       setUploadingPhoto(true);
       try {
@@ -128,7 +138,13 @@ export default function FarmerSellPage() {
       }
     }
 
-    const sellerPhone = cleanPhone(phone) || profile.phone;
+    // Category enum in public.produce_listings accepts only 'vegetables' or 'fruits'.
+    const resolvedCategory: ProduceCategory =
+      categoryOverride || matchedRef?.category || inferCategory(name);
+    const resolvedVillage = village.trim() || profile.village || "";
+    const resolvedMandal = mandal || profile.mandal || "";
+    const resolvedPhone = cleanPhone(phone) || profile.phone || "";
+
     const supabase = createSupabaseBrowserClient();
     if (supabase) {
       const {
@@ -139,13 +155,13 @@ export default function FarmerSellPage() {
           .from("produce_listings")
           .insert({
             seller_id: user.id,
-            category,
-            variety: effectiveVariety.trim(),
+            category: resolvedCategory,
+            variety: name,
             price_per_kg: numPrice,
             qty_available_kg: numQty,
-            village: village.trim(),
-            mandal,
-            seller_phone: sellerPhone,
+            village: resolvedVillage,
+            mandal: resolvedMandal,
+            seller_phone: resolvedPhone,
             photo_url: finalPhotoUrl,
             cod_enabled: codEnabled,
             is_reseller_listing: false,
@@ -162,19 +178,21 @@ export default function FarmerSellPage() {
 
     createListing({
       seller: profile,
-      category,
-      variety: effectiveVariety,
+      category: resolvedCategory,
+      variety: name,
       price_per_kg: numPrice,
       qty_available_kg: numQty,
-      village: village.trim(),
-      mandal,
-      seller_phone: sellerPhone,
+      village: resolvedVillage,
+      mandal: resolvedMandal,
+      seller_phone: resolvedPhone,
       photo_url: finalPhotoUrl,
       cod_enabled: codEnabled,
     });
 
+    setProductName("");
     setPrice("");
     setQty("");
+    setCategoryOverride("");
     removePhoto();
     setSuccess(true);
   };
@@ -200,50 +218,25 @@ export default function FarmerSellPage() {
         className="space-y-4 rounded-xl border border-[#E2E6DE] bg-white p-5"
       >
         <div>
-          <span className="mb-1.5 block text-xs font-semibold text-[#1C241E]">
-            {t("farmer.selectCategory")}
-          </span>
-          <div className="grid grid-cols-2 gap-2.5">
-            {(["vegetables", "fruits"] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setCategory(cat);
-                  setVariety("");
-                  removePhoto();
-                }}
-                className={`min-h-11 cursor-pointer rounded-lg border text-sm font-semibold transition-colors ${
-                  category === cat
-                    ? "border-[#1B5E20] bg-[#E8F5E9] text-[#1B5E20]"
-                    : "border-[#E2E6DE] bg-[#F7F8F5] text-[#526056]"
-                }`}
-              >
-                {t(`common.${cat}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-            {t("farmer.selectVariety")}
-          </label>
-          <select
-            value={effectiveVariety}
-            onChange={(e) => setVariety(e.target.value)}
-            className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-white px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+          <label
+            htmlFor="product-name"
+            className="mb-1 block text-xs font-semibold text-[#1C241E]"
           >
-            {varieties.map((v) => (
-              <option key={v.id} value={v.item_name_en}>
-                {getTranslatedCropName(v, lang)}
-              </option>
-            ))}
-          </select>
-          {selectedRef && (
+            {t("farmer.productNameLabel")}
+          </label>
+          <input
+            id="product-name"
+            type="text"
+            required
+            value={productName}
+            onChange={(e) => setProductName(e.target.value)}
+            placeholder={t("farmer.productNamePlaceholder")}
+            className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+          />
+          {matchedRef && (
             <p className="mt-1.5 text-xs font-semibold text-[#1B5E20]">
               {t("farmer.todayRefRate")}:{" "}
-              {formatInr(selectedRef.today_price_per_kg)}
+              {formatInr(matchedRef.today_price_per_kg)}
               {t("common.perKg")}
             </p>
           )}
@@ -251,92 +244,63 @@ export default function FarmerSellPage() {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-              {t("common.pricePerKg")}
+            <label
+              htmlFor="product-price"
+              className="mb-1 block text-xs font-semibold text-[#1C241E]"
+            >
+              {t("farmer.priceKgLabel")}
             </label>
             <input
+              id="product-price"
               type="number"
               min={1}
+              step="any"
               required
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder={
-                selectedRef ? String(selectedRef.today_price_per_kg) : "25"
+                matchedRef ? String(matchedRef.today_price_per_kg) : "25"
               }
               className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-              {t("common.quantity")}
+            <label
+              htmlFor="product-qty"
+              className="mb-1 block text-xs font-semibold text-[#1C241E]"
+            >
+              {t("farmer.qtyKgLabel")}
             </label>
             <input
+              id="product-qty"
               type="number"
               min={1}
+              step="any"
               required
               value={qty}
               onChange={(e) => setQty(e.target.value)}
-              placeholder="150"
+              placeholder="50"
               className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
             />
           </div>
         </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-              {t("common.village")}
-            </label>
-            <input
-              type="text"
-              required
-              value={village}
-              onChange={(e) => setVillage(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-              {t("common.mandal")}
-            </label>
-            <select
-              value={mandal}
-              onChange={(e) => setMandal(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-white px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
-            >
-              {MANDALS.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-              {t("common.phone")}
-            </label>
-            <input
-              type="tel"
-              required
-              maxLength={10}
-              value={phone}
-              onChange={(e) => setPhone(cleanPhone(e.target.value))}
-              className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
-            />
-          </div>
-        </div>
+        <p className="-mt-2 text-xs text-[#526056]">{t("farmer.autoUnitHint")}</p>
 
         <div>
           <span className="mb-1.5 block text-xs font-semibold text-[#1C241E]">
-            {t("farmer.uploadPhoto")}
+            {t("farmer.photoOptional")}
           </span>
           <div className="flex flex-wrap items-center gap-4">
-            <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-[#E2E6DE] bg-[#F7F8F5]">
-              <img
-                src={photoPreview || defaultCropImage}
-                alt={effectiveVariety}
-                className="h-full w-full object-cover"
-              />
+            <div className="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E6DE] bg-[#F7F8F5] text-[#526056]">
+              {previewSrc ? (
+                <img
+                  src={previewSrc}
+                  alt={trimmedName || t("farmer.photoOptional")}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Sprout className="h-8 w-8 opacity-50" />
+              )}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -348,7 +312,7 @@ export default function FarmerSellPage() {
                   className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#1B5E20] bg-[#E8F5E9] px-4 text-sm font-semibold text-[#1B5E20] hover:bg-[#D7ECD9] disabled:opacity-60"
                 >
                   <Camera className="h-4 w-4" />
-                  <span>Take Photo</span>
+                  <span>{t("farmer.takePhoto")}</span>
                 </button>
                 <input
                   ref={cameraInputRef}
@@ -366,7 +330,7 @@ export default function FarmerSellPage() {
                   className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-4 text-sm font-semibold text-[#1C241E] hover:bg-[#ECEFE8] disabled:opacity-60"
                 >
                   <ImagePlus className="h-4 w-4 text-[#1B5E20]" />
-                  <span>Choose from Device</span>
+                  <span>{t("farmer.chooseFromDevice")}</span>
                 </button>
                 <input
                   ref={deviceInputRef}
@@ -389,7 +353,7 @@ export default function FarmerSellPage() {
                     className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-[#E2E6DE] bg-white px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove</span>
+                    <span>{t("farmer.removePhoto")}</span>
                   </button>
                 </div>
               )}
@@ -398,7 +362,7 @@ export default function FarmerSellPage() {
 
           {uploadingPhoto && (
             <p className="mt-2 text-xs font-semibold text-[#1B5E20]">
-              Uploading photo...
+              {t("farmer.uploadingPhoto")}
             </p>
           )}
           <p className="mt-1.5 text-xs text-[#526056]">
@@ -406,20 +370,103 @@ export default function FarmerSellPage() {
           </p>
         </div>
 
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E2E6DE] bg-[#F7F8F5] p-3.5">
-          <input
-            type="checkbox"
-            checked={codEnabled}
-            onChange={(e) => setCodEnabled(e.target.checked)}
-            className="mt-0.5 h-5 w-5 accent-[#1B5E20]"
-          />
-          <div>
-            <p className="text-sm font-semibold text-[#1C241E]">
-              {t("farmer.offerCod")}
-            </p>
-            <p className="text-xs text-[#526056]">{t("farmer.offerCodDesc")}</p>
+        <details className="group rounded-xl border border-[#E2E6DE] bg-[#F7F8F5]">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-semibold text-[#1C241E]">
+            <span>{t("farmer.moreOptionsOptional")}</span>
+            <ChevronDown className="h-4 w-4 text-[#526056] transition-transform group-open:rotate-180" />
+          </summary>
+
+          <div className="space-y-3.5 border-t border-[#E2E6DE] bg-white p-4">
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold text-[#1C241E]">
+                {t("farmer.selectCategory")}
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                {(["vegetables", "fruits"] as const).map((cat) => {
+                  const active =
+                    (categoryOverride ||
+                      matchedRef?.category ||
+                      inferCategory(trimmedName)) === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryOverride(cat)}
+                      className={`min-h-10 cursor-pointer rounded-lg border text-sm font-semibold transition-colors ${
+                        active
+                          ? "border-[#1B5E20] bg-[#E8F5E9] text-[#1B5E20]"
+                          : "border-[#E2E6DE] bg-[#F7F8F5] text-[#526056]"
+                      }`}
+                    >
+                      {t(`common.${cat}`)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
+                  {t("common.village")}
+                </label>
+                <input
+                  type="text"
+                  value={village}
+                  onChange={(e) => setVillage(e.target.value)}
+                  placeholder={profile.village || ""}
+                  className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
+                  {t("common.mandal")}
+                </label>
+                <select
+                  value={mandal || profile.mandal || ""}
+                  onChange={(e) => setMandal(e.target.value)}
+                  className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-white px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+                >
+                  {MANDALS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
+                  {t("common.phone")}
+                </label>
+                <input
+                  type="tel"
+                  maxLength={10}
+                  value={phone}
+                  onChange={(e) => setPhone(cleanPhone(e.target.value))}
+                  placeholder={profile.phone || ""}
+                  className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] p-3">
+              <input
+                type="checkbox"
+                checked={codEnabled}
+                onChange={(e) => setCodEnabled(e.target.checked)}
+                className="mt-0.5 h-5 w-5 accent-[#1B5E20]"
+              />
+              <div>
+                <p className="text-sm font-semibold text-[#1C241E]">
+                  {t("farmer.offerCod")}
+                </p>
+                <p className="text-xs text-[#526056]">
+                  {t("farmer.offerCodDesc")}
+                </p>
+              </div>
+            </label>
           </div>
-        </label>
+        </details>
 
         {error && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
@@ -432,7 +479,9 @@ export default function FarmerSellPage() {
           disabled={uploadingPhoto}
           className="min-h-12 w-full cursor-pointer rounded-lg bg-[#1B5E20] text-sm font-bold text-white hover:bg-[#144718] disabled:opacity-60"
         >
-          {uploadingPhoto ? "Uploading photo..." : t("farmer.publishListing")}
+          {uploadingPhoto
+            ? t("farmer.uploadingPhoto")
+            : t("farmer.publishListing")}
         </button>
       </form>
     </div>

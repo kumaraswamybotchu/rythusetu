@@ -12,9 +12,9 @@ import type {
   Profile,
   TransportPool,
 } from "@/types/marketplace";
-import { DELIVERY_FEE_INR, categoryPhotoFallback, findHotspotById } from "./format";
+import { DELIVERY_FEE_INR, findHotspotById } from "./format";
 import { loadState, saveState } from "./demo-store";
-import { uploadProduceImage } from "./image-upload";
+import { getCropFallbackImage, uploadProduceImage } from "./image-upload";
 
 function addNotification(
   state: MarketplaceState,
@@ -72,7 +72,10 @@ export function createListing(params: {
     mandal: params.mandal,
     seller_phone: params.seller_phone.trim(),
     photo_url:
-      params.photo_url || matchedDaily?.image_url || categoryPhotoFallback(params.category),
+      params.photo_url ||
+      matchedDaily?.image_url ||
+      getCropFallbackImage(params.variety) ||
+      "",
     cod_enabled: params.cod_enabled,
     is_reseller_listing: Boolean(params.is_reseller_listing),
     status: "active",
