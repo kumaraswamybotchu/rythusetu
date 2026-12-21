@@ -211,7 +211,13 @@
     "paidViaLabel": "చెల్లింపు",
     "subtotal": "పంట మొత్తం",
     "deliveryFee": "డెలివరీ రుసుము",
-    "orderSuccess": "ఆర్డర్ విజయవంతంగా పూర్తయింది!"
+    "orderSuccess": "ఆర్డర్ విజయవంతంగా పూర్తయింది!",
+    "newInMandal": "మీ మండలంలో కొత్తవి:",
+    "myMandal": "నా మండలం",
+    "allMandals": "అన్ని మండలాలు",
+    "newBadge": "కొత్తది",
+    "newProductToast": "కొత్త పంట చేర్చబడింది",
+    "mandalSaved": "సేవ్ అయింది"
   },
   "bulk": {
     "marketplaceTitle": "బల్క్ మార్కెట్‌ప్లేస్ & రీసెల్లింగ్",

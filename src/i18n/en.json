@@ -211,7 +211,13 @@
     "paidViaLabel": "Payment",
     "subtotal": "Produce Subtotal",
     "deliveryFee": "Delivery Fee",
-    "orderSuccess": "Order placed successfully!"
+    "orderSuccess": "Order placed successfully!",
+    "newInMandal": "New in",
+    "myMandal": "My Mandal",
+    "allMandals": "All Mandals",
+    "newBadge": "New",
+    "newProductToast": "New product added in",
+    "mandalSaved": "Saved"
   },
   "bulk": {
     "marketplaceTitle": "Bulk Marketplace & Reselling",

@@ -1,17 +1,36 @@
 "use client";
 
-import { BadgeCheck, Bell, MapPin, Phone } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BadgeCheck, Bell, Check, MapPin, Phone } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
-import { markAllNotificationsRead } from "@/lib/marketplace-api";
-import { formatDate, formatTime } from "@/lib/format";
+import {
+  markAllNotificationsRead,
+  updateProfileMandal,
+} from "@/lib/marketplace-api";
+import { MANDALS, formatDate, formatTime } from "@/lib/format";
 
 export default function FarmerProfilePage() {
   const { t } = useLanguage();
   const { state, profile } = useMarketplace();
+  const [mandalInput, setMandalInput] = useState("");
+  const [savedMandal, setSavedMandal] = useState(false);
+
+  useEffect(() => {
+    if (profile?.mandal) {
+      setMandalInput(profile.mandal);
+    }
+  }, [profile?.mandal]);
 
   if (!state || !profile) return null;
+
+  const handleSaveMandal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updateProfileMandal(profile.id, mandalInput);
+    setSavedMandal(true);
+    window.setTimeout(() => setSavedMandal(false), 2000);
+  };
 
   const notifications = state.notifications.filter(
     (n) => n.user_id === profile.id
@@ -45,6 +64,33 @@ export default function FarmerProfilePage() {
               </span>
             </div>
           </div>
+
+          <form
+            onSubmit={handleSaveMandal}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="text"
+              list="farmer-profile-mandals"
+              value={mandalInput}
+              onChange={(e) => setMandalInput(e.target.value)}
+              placeholder={t("common.mandal")}
+              aria-label={t("common.mandal")}
+              className="min-h-10 w-44 rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-3 text-sm focus:border-[#1B5E20] focus:bg-white focus:outline-none"
+            />
+            <datalist id="farmer-profile-mandals">
+              {MANDALS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <button
+              type="submit"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-[#1B5E20] px-3.5 text-xs font-bold text-white hover:bg-[#144718]"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>{savedMandal ? t("consumer.mandalSaved") : t("common.save")}</span>
+            </button>
+          </form>
         </div>
       </section>
 

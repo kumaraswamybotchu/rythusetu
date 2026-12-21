@@ -15,6 +15,7 @@ import type {
 import { DELIVERY_FEE_INR, findHotspotById } from "./format";
 import { loadState, saveState } from "./demo-store";
 import { getCropFallbackImage, uploadProduceImage } from "./image-upload";
+import { createSupabaseBrowserClient } from "./supabase/client";
 
 function addNotification(
   state: MarketplaceState,
@@ -612,4 +613,33 @@ export function markAllNotificationsRead(userId: string): void {
     if (n.user_id === userId) n.is_read = true;
   });
   saveState(state);
+}
+
+export async function updateProfileMandal(
+  userId: string,
+  mandalInput: string
+): Promise<void> {
+  const normalized = mandalInput.trim();
+  const state = loadState();
+  const profile = state.profiles.find((p) => p.id === userId);
+  if (profile) {
+    profile.mandal = normalized;
+    saveState(state);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("rythusetu:session"));
+    }
+  }
+
+  const supabase = createSupabaseBrowserClient();
+  if (supabase) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      await supabase
+        .from("profiles")
+        .update({ mandal: normalized })
+        .eq("id", user.id);
+    }
+  }
 }

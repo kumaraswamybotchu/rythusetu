@@ -211,7 +211,13 @@
     "paidViaLabel": "भुगतान",
     "subtotal": "उपज कुल",
     "deliveryFee": "डिलीवरी शुल्क",
-    "orderSuccess": "ऑर्डर सफलतापूर्वक दर्ज हो गया!"
+    "orderSuccess": "ऑर्डर सफलतापूर्वक दर्ज हो गया!",
+    "newInMandal": "आपके मंडल में नया:",
+    "myMandal": "मेरा मंडल",
+    "allMandals": "सभी मंडल",
+    "newBadge": "नया",
+    "newProductToast": "नया उत्पाद जोड़ा गया",
+    "mandalSaved": "सेव हुआ"
   },
   "bulk": {
     "marketplaceTitle": "थोक बाज़ार व रीसेलिंग",

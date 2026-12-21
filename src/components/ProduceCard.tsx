@@ -26,6 +26,7 @@ export function ProduceCard({
   onAddToCart,
   onOpenQuote,
   onOpenResell,
+  isNew = false,
 }: {
   listing: ProduceListing;
   dailyPrices: DailyPrice[];
@@ -34,6 +35,7 @@ export function ProduceCard({
   onAddToCart: (listingId: string, qtyKg: number) => void;
   onOpenQuote?: (listing: ProduceListing) => void;
   onOpenResell?: (listing: ProduceListing) => void;
+  isNew?: boolean;
 }) {
   const { lang, t } = useLanguage();
   const minDefault = mode === "bulk" ? Math.min(25, listing.qty_available_kg) : 2;
@@ -60,6 +62,11 @@ export function ProduceCard({
           className="h-full w-full object-cover"
         />
         <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
+          {isNew && (
+            <span className="inline-flex items-center rounded-full bg-[#B45309] px-2.5 py-1 text-xs font-bold text-white">
+              {t("consumer.newBadge")}
+            </span>
+          )}
           {listing.is_reseller_listing ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-[#0F766E] px-2.5 py-1 text-xs font-semibold text-white">
               <Store className="h-3.5 w-3.5" />

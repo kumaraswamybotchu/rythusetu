@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
-import { createListing } from "@/lib/marketplace-api";
+import { createListing, updateProfileMandal } from "@/lib/marketplace-api";
 import { getCropFallbackImage, uploadProduceImage } from "@/lib/image-upload";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { MANDALS, cleanPhone, findCropByVariety, formatInr } from "@/lib/format";
@@ -47,6 +47,12 @@ export default function FarmerSellPage() {
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const deviceInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (profile?.mandal && !mandal) {
+      setMandal(profile.mandal);
+    }
+  }, [profile?.mandal, mandal]);
 
   useEffect(() => {
     return () => {
@@ -142,7 +148,7 @@ export default function FarmerSellPage() {
     const resolvedCategory: ProduceCategory =
       categoryOverride || matchedRef?.category || inferCategory(name);
     const resolvedVillage = village.trim() || profile.village || "";
-    const resolvedMandal = mandal || profile.mandal || "";
+    const resolvedMandal = (mandal || profile.mandal || "").trim();
     const resolvedPhone = cleanPhone(phone) || profile.phone || "";
 
     const supabase = createSupabaseBrowserClient();
@@ -188,6 +194,10 @@ export default function FarmerSellPage() {
       photo_url: finalPhotoUrl,
       cod_enabled: codEnabled,
     });
+
+    if (resolvedMandal && !profile.mandal.trim()) {
+      void updateProfileMandal(profile.id, resolvedMandal);
+    }
 
     setProductName("");
     setPrice("");
@@ -285,6 +295,29 @@ export default function FarmerSellPage() {
           </div>
         </div>
         <p className="-mt-2 text-xs text-[#526056]">{t("farmer.autoUnitHint")}</p>
+
+        <div>
+          <label
+            htmlFor="listing-mandal"
+            className="mb-1 block text-xs font-semibold text-[#1C241E]"
+          >
+            {t("common.mandal")} ({t("common.optional")})
+          </label>
+          <input
+            id="listing-mandal"
+            type="text"
+            list="rythusetu-mandals-list"
+            value={mandal}
+            onChange={(e) => setMandal(e.target.value)}
+            placeholder={profile.mandal || "e.g., Kotabommali"}
+            className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
+          />
+          <datalist id="rythusetu-mandals-list">
+            {MANDALS.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </div>
 
         <div>
           <span className="mb-1.5 block text-xs font-semibold text-[#1C241E]">
@@ -405,7 +438,7 @@ export default function FarmerSellPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
                   {t("common.village")}
@@ -417,22 +450,6 @@ export default function FarmerSellPage() {
                   placeholder={profile.village || ""}
                   className="min-h-11 w-full rounded-lg border border-[#E2E6DE] px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#1C241E]">
-                  {t("common.mandal")}
-                </label>
-                <select
-                  value={mandal || profile.mandal || ""}
-                  onChange={(e) => setMandal(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-white px-3 text-sm focus:border-[#1B5E20] focus:outline-none"
-                >
-                  {MANDALS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#1C241E]">

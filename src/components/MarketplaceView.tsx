@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Repeat2, Search, ShoppingBag } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, MapPin, Repeat2, Search, ShoppingBag, X } from "lucide-react";
 import { ProduceCard } from "./ProduceCard";
 import { EmptyState } from "./EmptyState";
 import { QuoteModal } from "./QuoteModal";
@@ -12,9 +12,101 @@ import {
   addToCart,
   createListing,
   submitBulkQuotation,
+  updateProfileMandal,
 } from "@/lib/marketplace-api";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { MANDALS, displayVariety } from "@/lib/format";
-import type { ProduceCategory, ProduceListing } from "@/types/marketplace";
+import type {
+  ListingStatus,
+  ProduceCategory,
+  ProduceListing,
+} from "@/types/marketplace";
+
+interface SupabaseListingRow {
+  id: string;
+  seller_id: string;
+  category: ProduceCategory | null;
+  variety: string;
+  price_per_kg: number | string;
+  qty_available_kg: number | string;
+  village: string | null;
+  mandal: string | null;
+  seller_phone: string | null;
+  photo_url: string | null;
+  cod_enabled: boolean | null;
+  is_reseller_listing: boolean | null;
+  status: ListingStatus | null;
+  created_at: string;
+}
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function normalizeMandal(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function isListingNew(createdAt: string): boolean {
+  const ts = new Date(createdAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts <= ONE_DAY_MS;
+}
+
+function mapSupabaseListing(row: SupabaseListingRow): ProduceListing {
+  return {
+    id: row.id,
+    seller_id: row.seller_id,
+    seller_name: row.is_reseller_listing ? "Reseller" : "Local Farmer",
+    seller_role: row.is_reseller_listing ? "bulk" : "farmer",
+    seller_verified: true,
+    category: row.category === "fruits" ? "fruits" : "vegetables",
+    variety: row.variety,
+    price_per_kg: Number(row.price_per_kg) || 0,
+    qty_available_kg: Number(row.qty_available_kg) || 0,
+    village: row.village || "",
+    mandal: (row.mandal || "").trim(),
+    seller_phone: row.seller_phone || "",
+    photo_url: row.photo_url || "",
+    cod_enabled: row.cod_enabled ?? true,
+    is_reseller_listing: Boolean(row.is_reseller_listing),
+    status: row.status || "active",
+    created_at: row.created_at || new Date().toISOString(),
+  };
+}
+
+function sortNewestFirst(list: ProduceListing[]): ProduceListing[] {
+  return [...list].sort(
+    (a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
+function mergeListingsById(
+  live: ProduceListing[],
+  local: ProduceListing[]
+): ProduceListing[] {
+  const map = new Map<string, ProduceListing>();
+  for (const item of local) map.set(item.id, item);
+  for (const item of live) map.set(item.id, item);
+  return sortNewestFirst(Array.from(map.values()));
+}
+
+function readStoredMandal(userId: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(`rythusetu_mandal_${userId}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredMandal(userId: string, mandal: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`rythusetu_mandal_${userId}`, mandal.trim());
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
 
 export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
   const { lang, t } = useLanguage();
@@ -23,22 +115,195 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<"all" | ProduceCategory>("all");
-  const [mandal, setMandal] = useState("all");
+  const [mandalFilter, setMandalFilter] = useState("all");
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+
+  // Consumer mandal preference + quick toggle ("My Mandal" vs "All Mandals")
+  const [userMandal, setUserMandal] = useState("");
+  const [mandalView, setMandalView] = useState<"my" | "all">("all");
+  const initializedViewRef = useRef(false);
+
+  // Live Supabase listings + realtime toast banner
+  const [liveListings, setLiveListings] = useState<ProduceListing[]>([]);
+  const [liveToast, setLiveToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const userMandalRef = useRef("");
+  const mandalViewRef = useRef<"my" | "all">("all");
 
   const [quoteListing, setQuoteListing] = useState<ProduceListing | null>(null);
   const [resellSource, setResellSource] = useState<ProduceListing | null>(null);
   const [customResellOpen, setCustomResellOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
 
-  const listings = useMemo(() => {
+  useEffect(() => {
+    userMandalRef.current = userMandal;
+  }, [userMandal]);
+
+  useEffect(() => {
+    mandalViewRef.current = mandalView;
+  }, [mandalView]);
+
+  useEffect(() => {
+    if (!profile) return;
+    const saved = readStoredMandal(profile.id);
+    setUserMandal(saved || profile.mandal || "");
+  }, [profile]);
+
+  const showToast = useCallback((message: string) => {
+    setLiveToast(message);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setLiveToast(null);
+    }, 5500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const fetchLiveListings = useCallback(async () => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const { data, error } = await supabase
+      .from("produce_listings")
+      .select(
+        "id, seller_id, category, variety, price_per_kg, qty_available_kg, village, mandal, seller_phone, photo_url, cod_enabled, is_reseller_listing, status, created_at"
+      )
+      .order("created_at", { ascending: false });
+
+    if (error || !data) return;
+    const mapped = (data as SupabaseListingRow[]).map(mapSupabaseListing);
+    setLiveListings(sortNewestFirst(mapped));
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "consumer") return;
+
+    void fetchLiveListings();
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel("produce_listings_live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "produce_listings" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const incoming = mapSupabaseListing(
+              payload.new as SupabaseListingRow
+            );
+            setLiveListings((prev) => {
+              const filtered = prev.filter((item) => item.id !== incoming.id);
+              return sortNewestFirst([incoming, ...filtered]);
+            });
+
+            const activeMandal = normalizeMandal(userMandalRef.current);
+            const incomingMandal = normalizeMandal(incoming.mandal);
+            const matchesMandal =
+              activeMandal !== "" && incomingMandal === activeMandal;
+
+            if (matchesMandal || mandalViewRef.current === "all") {
+              const place = incoming.mandal || "Marketplace";
+              showToast(
+                `${t("consumer.newProductToast")} ${place}: ${incoming.variety}`
+              );
+            }
+            return;
+          }
+
+          if (payload.eventType === "UPDATE") {
+            const updated = mapSupabaseListing(
+              payload.new as SupabaseListingRow
+            );
+            setLiveListings((prev) => {
+              const without = prev.filter((item) => item.id !== updated.id);
+              return sortNewestFirst([updated, ...without]);
+            });
+            return;
+          }
+
+          if (payload.eventType === "DELETE") {
+            const removedId = (payload.old as { id?: string })?.id;
+            if (!removedId) return;
+            setLiveListings((prev) =>
+              prev.filter((item) => item.id !== removedId)
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    const handleFocus = () => {
+      void fetchLiveListings();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLiveListings();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      void supabase.removeChannel(channel);
+    };
+  }, [mode, fetchLiveListings, showToast, t]);
+
+  const mergedListings = useMemo(() => {
+    if (!state) return [];
+    const base =
+      mode === "consumer"
+        ? mergeListingsById(liveListings, state.produce_listings)
+        : sortNewestFirst(state.produce_listings);
+    return base.filter((l) => l.status === "active" && l.qty_available_kg > 0);
+  }, [state, liveListings, mode]);
+
+  const normalizedUserMandal = normalizeMandal(userMandal);
+
+  const myMandalCount = useMemo(() => {
+    if (!normalizedUserMandal) return 0;
+    return mergedListings.filter(
+      (l) => normalizeMandal(l.mandal) === normalizedUserMandal
+    ).length;
+  }, [mergedListings, normalizedUserMandal]);
+
+  // Default to "My Mandal" when consumer has a mandal set and matching items exist.
+  useEffect(() => {
+    if (mode !== "consumer" || initializedViewRef.current || !profile) return;
+    if (normalizedUserMandal && myMandalCount > 0) {
+      setMandalView("my");
+      initializedViewRef.current = true;
+    } else if (mergedListings.length > 0) {
+      setMandalView("all");
+      initializedViewRef.current = true;
+    }
+  }, [mode, profile, normalizedUserMandal, myMandalCount, mergedListings.length]);
+
+  const filteredListings = useMemo(() => {
     if (!state) return [];
     const q = query.trim().toLowerCase();
-    return state.produce_listings.filter((l) => {
-      if (l.status !== "active" || l.qty_available_kg <= 0) return false;
+    return mergedListings.filter((l) => {
       if (mode === "bulk" && l.is_reseller_listing) return false;
       if (category !== "all" && l.category !== category) return false;
-      if (mandal !== "all" && l.mandal !== mandal) return false;
+      if (mode === "bulk" && mandalFilter !== "all" && l.mandal !== mandalFilter)
+        return false;
+      if (
+        mode === "consumer" &&
+        mandalView === "my" &&
+        normalizedUserMandal &&
+        normalizeMandal(l.mandal) !== normalizedUserMandal
+      ) {
+        return false;
+      }
       if (verifiedOnly && (!l.seller_verified || l.is_reseller_listing))
         return false;
       if (q) {
@@ -57,9 +322,40 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
       }
       return true;
     });
-  }, [state, mode, category, mandal, verifiedOnly, query, lang]);
+  }, [
+    state,
+    mergedListings,
+    mode,
+    category,
+    mandalFilter,
+    mandalView,
+    normalizedUserMandal,
+    verifiedOnly,
+    query,
+    lang,
+  ]);
+
+  const newInMandalListings = useMemo(() => {
+    if (mode !== "consumer" || !normalizedUserMandal) return [];
+    return filteredListings.filter(
+      (l) => normalizeMandal(l.mandal) === normalizedUserMandal
+    );
+  }, [mode, filteredListings, normalizedUserMandal]);
+
+  const otherMandalListings = useMemo(() => {
+    if (mode !== "consumer" || !normalizedUserMandal) return filteredListings;
+    return filteredListings.filter(
+      (l) => normalizeMandal(l.mandal) !== normalizedUserMandal
+    );
+  }, [mode, filteredListings, normalizedUserMandal]);
 
   if (!state || !profile) return null;
+
+  const handleMandalChange = (nextValue: string) => {
+    setUserMandal(nextValue);
+    writeStoredMandal(profile.id, nextValue);
+    void updateProfileMandal(profile.id, nextValue);
+  };
 
   const handleAdd = (listingId: string, qtyKg: number) => {
     addToCart(profile.id, listingId, qtyKg);
@@ -140,9 +436,80 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
         )}
       </div>
 
+      {liveToast && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm font-semibold text-[#1D4ED8]"
+        >
+          <span className="flex items-center gap-2">
+            <Bell className="h-4 w-4 shrink-0" />
+            <span>{liveToast}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setLiveToast(null)}
+            aria-label={t("common.close")}
+            className="cursor-pointer rounded-md p-1 hover:bg-white/60"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {feedback && (
         <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-4 py-3 text-sm font-semibold text-[#0F766E]">
           {feedback}
+        </div>
+      )}
+
+      {mode === "consumer" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E6DE] bg-white px-3.5 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#526056]">
+              <MapPin className="h-4 w-4 text-[#1D4ED8]" />
+              <span>{t("common.mandal")}:</span>
+            </span>
+            <input
+              type="text"
+              list="consumer-mandals-list"
+              value={userMandal}
+              onChange={(e) => handleMandalChange(e.target.value)}
+              placeholder={t("common.mandal")}
+              aria-label={t("common.mandal")}
+              className="min-h-10 w-44 rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-3 text-sm font-semibold text-[#1C241E] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+            />
+            <datalist id="consumer-mandals-list">
+              {MANDALS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] p-0.5">
+            <button
+              type="button"
+              onClick={() => setMandalView("my")}
+              className={`min-h-10 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors sm:text-sm ${
+                mandalView === "my"
+                  ? "bg-[#1D4ED8] text-white"
+                  : "text-[#526056] hover:text-[#1C241E]"
+              }`}
+            >
+              {t("consumer.myMandal")}
+              {normalizedUserMandal ? ` (${myMandalCount})` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMandalView("all")}
+              className={`min-h-10 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors sm:text-sm ${
+                mandalView === "all"
+                  ? "bg-[#1D4ED8] text-white"
+                  : "text-[#526056] hover:text-[#1C241E]"
+              }`}
+            >
+              {t("consumer.allMandals")}
+            </button>
+          </div>
         </div>
       )}
 
@@ -171,19 +538,21 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
           <option value="fruits">{t("common.fruits")}</option>
         </select>
 
-        <select
-          value={mandal}
-          aria-label="Location"
-          onChange={(e) => setMandal(e.target.value)}
-          className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-3 text-sm focus:bg-white focus:outline-none"
-        >
-          <option value="all">{t("common.allLocations")}</option>
-          {MANDALS.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
+        {mode === "bulk" && (
+          <select
+            value={mandalFilter}
+            aria-label="Location"
+            onChange={(e) => setMandalFilter(e.target.value)}
+            className="min-h-11 w-full rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-3 text-sm focus:bg-white focus:outline-none"
+          >
+            <option value="all">{t("common.allLocations")}</option>
+            {MANDALS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        )}
 
         <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#E2E6DE] bg-[#F7F8F5] px-3 text-xs font-semibold text-[#1C241E] sm:text-sm">
           <input
@@ -197,14 +566,67 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
         </label>
       </div>
 
-      {listings.length === 0 ? (
+      {filteredListings.length === 0 ? (
         <EmptyState
           icon={<ShoppingBag className="h-5 w-5" />}
           title={t("common.empty")}
+          action={
+            mode === "consumer" && mandalView === "my" ? (
+              <button
+                type="button"
+                onClick={() => setMandalView("all")}
+                className="min-h-11 cursor-pointer rounded-lg bg-[#1D4ED8] px-4 text-sm font-bold text-white"
+              >
+                {t("consumer.allMandals")}
+              </button>
+            ) : undefined
+          }
         />
+      ) : mode === "consumer" && normalizedUserMandal && newInMandalListings.length > 0 ? (
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-[#1C241E]">
+              {t("consumer.newInMandal")} {userMandal.trim()}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {newInMandalListings.map((listing) => (
+                <ProduceCard
+                  key={listing.id}
+                  listing={listing}
+                  dailyPrices={state.daily_prices}
+                  mode={mode}
+                  accentHex={accentHex}
+                  onAddToCart={handleAdd}
+                  isNew={isListingNew(listing.created_at)}
+                />
+              ))}
+            </div>
+          </section>
+
+          {mandalView === "all" && otherMandalListings.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-bold text-[#1C241E]">
+                {t("consumer.allMandals")}
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {otherMandalListings.map((listing) => (
+                  <ProduceCard
+                    key={listing.id}
+                    listing={listing}
+                    dailyPrices={state.daily_prices}
+                    mode={mode}
+                    accentHex={accentHex}
+                    onAddToCart={handleAdd}
+                    isNew={isListingNew(listing.created_at)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {listings.map((listing) => (
+          {filteredListings.map((listing) => (
             <ProduceCard
               key={listing.id}
               listing={listing}
@@ -212,6 +634,7 @@ export function MarketplaceView({ mode }: { mode: "consumer" | "bulk" }) {
               mode={mode}
               accentHex={accentHex}
               onAddToCart={handleAdd}
+              isNew={mode === "consumer" && isListingNew(listing.created_at)}
               onOpenQuote={
                 mode === "bulk" ? (l) => setQuoteListing(l) : undefined
               }
