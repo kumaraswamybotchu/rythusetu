@@ -372,6 +372,7 @@ export function placeCartOrders(params: {
   fulfillment: FulfillmentType;
   deliveryAddress: string;
   paymentMethod: PaymentMethod;
+  paymentApp?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
 }): { ok: boolean; orders: Order[]; error?: string } {
@@ -429,6 +430,7 @@ export function placeCartOrders(params: {
           ? `Self-pickup from ${listing.village}, ${listing.mandal}`
           : params.deliveryAddress.trim(),
       payment_method: params.paymentMethod,
+      payment_app: isOnline ? params.paymentApp || null : null,
       payment_status: isOnline ? "paid" : "cod_pending",
       razorpay_order_id: isOnline ? params.razorpayOrderId || null : null,
       razorpay_payment_id: isOnline ? params.razorpayPaymentId || null : null,
@@ -441,11 +443,16 @@ export function placeCartOrders(params: {
     state.orders.unshift(order);
     createdOrders.push(order);
 
+    const paySummary = isOnline
+      ? params.paymentApp
+        ? `Paid Online (${params.paymentApp})`
+        : "Paid Online"
+      : "COD";
     addNotification(
       state,
       listing.seller_id,
       "New Direct Order Received",
-      `${order.buyer_name} ordered ${order.qty_kg} kg of ${order.variety} (${isOnline ? "Paid Online" : "COD"}).`
+      `${order.buyer_name} ordered ${order.qty_kg} kg of ${order.variety} (${paySummary}).`
     );
 
     if (defaultCoord) {

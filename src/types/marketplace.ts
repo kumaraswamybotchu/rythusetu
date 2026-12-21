@@ -165,6 +165,7 @@ export interface Order {
   fulfillment: FulfillmentType;
   delivery_address: string;
   payment_method: PaymentMethod;
+  payment_app?: string | null;
   payment_status: PaymentStatus;
   razorpay_order_id?: string | null;
   razorpay_payment_id?: string | null;

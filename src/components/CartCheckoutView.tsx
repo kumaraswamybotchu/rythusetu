@@ -14,6 +14,12 @@ import {
 } from "lucide-react";
 import { EmptyState } from "./EmptyState";
 import { CropImage } from "./CropImage";
+import {
+  UpiAppSelector,
+  getUpiAppById,
+  type UpiAppId,
+} from "./UpiAppSelector";
+import { UpiPaymentModal } from "./UpiPaymentModal";
 import { useLanguage } from "./LanguageProvider";
 import { useMarketplace } from "./useMarketplace";
 import { placeCartOrders, setCartItemQty } from "@/lib/marketplace-api";
@@ -34,6 +40,10 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
     profile ? `${profile.village || profile.mandal}, ${profile.mandal}` : ""
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("online");
+  const [selectedUpiApp, setSelectedUpiApp] = useState<UpiAppId>("phonepe");
+  const [customUpiId, setCustomUpiId] = useState("");
+  const [showUpiModal, setShowUpiModal] = useState(false);
+  const [paidAppLabel, setPaidAppLabel] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [orderDone, setOrderDone] = useState(false);
@@ -61,6 +71,67 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
       : 0;
   const grandTotal = subtotal + deliveryFee;
   const allAllowCod = rows.every((r) => r.listing.cod_enabled);
+  const activeUpiApp = getUpiAppById(selectedUpiApp);
+  const showUpiApps = mode === "consumer" && paymentMethod === "online";
+
+  const completeOnlinePaymentAndOrder = async (
+    paymentAppLabel?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const orderRes = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountInr: grandTotal }),
+      });
+      const orderData = (await orderRes.json()) as {
+        mode?: "razorpay" | "sandbox";
+        orderId?: string;
+        error?: string;
+      };
+      if (!orderRes.ok || !orderData.orderId) {
+        return { ok: false, error: orderData.error || "Unable to start payment." };
+      }
+
+      const verifyRes = await fetch("/api/payments/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: orderData.mode || "sandbox",
+          razorpay_order_id: orderData.orderId,
+          razorpay_payment_id: `pay_sim_${Date.now()}`,
+        }),
+      });
+      const verifyData = (await verifyRes.json()) as {
+        verified?: boolean;
+        orderId?: string;
+        paymentId?: string;
+      };
+      if (!verifyRes.ok || !verifyData.verified) {
+        return { ok: false, error: "Payment verification failed. Please retry." };
+      }
+
+      const result = placeCartOrders({
+        buyer: profile,
+        fulfillment,
+        deliveryAddress: address,
+        paymentMethod: "online",
+        paymentApp: paymentAppLabel,
+        razorpayOrderId: verifyData.orderId,
+        razorpayPaymentId: verifyData.paymentId,
+      });
+
+      if (!result.ok) {
+        return { ok: false, error: result.error || "Could not place order." };
+      }
+
+      if (paymentAppLabel) {
+        setPaidAppLabel(paymentAppLabel);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Network error while placing order. Please try again." };
+    }
+  };
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,49 +147,21 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
       return;
     }
 
+    if (showUpiApps) {
+      setShowUpiModal(true);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      let razorpayOrderId: string | undefined;
-      let razorpayPaymentId: string | undefined;
-
       if (paymentMethod === "online") {
-        const orderRes = await fetch("/api/payments/create-order", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amountInr: grandTotal }),
-        });
-        const orderData = (await orderRes.json()) as {
-          mode?: "razorpay" | "sandbox";
-          orderId?: string;
-          error?: string;
-        };
-        if (!orderRes.ok || !orderData.orderId) {
-          setError(orderData.error || "Unable to start payment.");
-          setSubmitting(false);
-          return;
+        const res = await completeOnlinePaymentAndOrder();
+        if (!res.ok) {
+          setError(res.error || "Unable to complete payment.");
+        } else {
+          setOrderDone(true);
         }
-
-        const verifyRes = await fetch("/api/payments/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: orderData.mode || "sandbox",
-            razorpay_order_id: orderData.orderId,
-            razorpay_payment_id: `pay_sim_${Date.now()}`,
-          }),
-        });
-        const verifyData = (await verifyRes.json()) as {
-          verified?: boolean;
-          orderId?: string;
-          paymentId?: string;
-        };
-        if (!verifyRes.ok || !verifyData.verified) {
-          setError("Payment verification failed. Please retry.");
-          setSubmitting(false);
-          return;
-        }
-        razorpayOrderId = verifyData.orderId;
-        razorpayPaymentId = verifyData.paymentId;
+        return;
       }
 
       const result = placeCartOrders({
@@ -126,13 +169,12 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         fulfillment,
         deliveryAddress: address,
         paymentMethod,
-        razorpayOrderId,
-        razorpayPaymentId,
       });
 
       if (!result.ok) {
         setError(result.error || "Could not place order.");
       } else {
+        setPaidAppLabel(null);
         setOrderDone(true);
       }
     } catch {
@@ -149,6 +191,11 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         <h1 className="mt-3 text-xl font-bold text-[#1C241E]">
           {t("consumer.orderSuccess")}
         </h1>
+        {paidAppLabel && (
+          <p className="mt-2 inline-flex rounded-full border border-[#C8E6C9] bg-[#E8F5E9] px-3 py-1 text-xs font-semibold text-[#1B5E20]">
+            {t("consumer.paidViaLabel")}: Online ({paidAppLabel})
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <Link
             href={ordersHref}
@@ -416,6 +463,18 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
                   </div>
                 </label>
               </div>
+
+              {showUpiApps && (
+                <UpiAppSelector
+                  selectedApp={selectedUpiApp}
+                  onSelectApp={setSelectedUpiApp}
+                  customUpiId={customUpiId}
+                  onCustomUpiIdChange={setCustomUpiId}
+                  title={t("consumer.selectUpiApp")}
+                  otherUpiLabel={t("consumer.otherUpiId")}
+                  otherUpiPlaceholder={t("consumer.otherUpiPlaceholder")}
+                />
+              )}
             </section>
           </div>
 
@@ -452,16 +511,52 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
               type="submit"
               disabled={submitting}
               className="mt-4 min-h-12 w-full cursor-pointer rounded-lg text-sm font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ backgroundColor: accentHex }}
+              style={{
+                backgroundColor: showUpiApps ? activeUpiApp.borderHex : accentHex,
+              }}
             >
               {submitting
                 ? t("common.loading")
-                : paymentMethod === "online"
-                  ? `${t("consumer.payNow")} ${formatInr(grandTotal)}`
-                  : t("consumer.placeOrder")}
+                : showUpiApps
+                  ? `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} ${activeUpiApp.shortLabel}`
+                  : paymentMethod === "online"
+                    ? `${t("consumer.payNow")} ${formatInr(grandTotal)}`
+                    : t("consumer.placeOrder")}
             </button>
           </aside>
         </form>
+      )}
+
+      {showUpiModal && (
+        <UpiPaymentModal
+          appId={selectedUpiApp}
+          customUpiId={customUpiId}
+          amountInr={grandTotal}
+          deliveryFee={deliveryFee}
+          items={rows.map(({ item, listing }) => ({
+            name: displayVariety(listing.variety, state.daily_prices, lang),
+            qtyKg: item.qty_kg,
+            amount: item.qty_kg * listing.price_per_kg,
+          }))}
+          processingLabel={`${t("consumer.upiProcessing")} ${activeUpiApp.shortLabel}...`}
+          successLabel={t("consumer.upiSuccess")}
+          completeButtonLabel={t("consumer.completeDemoPayment")}
+          cancelLabel={t("common.cancel")}
+          onClose={() => setShowUpiModal(false)}
+          onConfirmPayment={async () => {
+            const label = customUpiId.trim()
+              ? `${activeUpiApp.shortLabel} (${customUpiId.trim()})`
+              : activeUpiApp.shortLabel;
+            const res = await completeOnlinePaymentAndOrder(label);
+            if (res.ok) {
+              window.setTimeout(() => {
+                setShowUpiModal(false);
+                setOrderDone(true);
+              }, 900);
+            }
+            return res;
+          }}
+        />
       )}
     </div>
   );

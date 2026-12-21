@@ -118,7 +118,9 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
                     {formatInr(order.total_amount)}
                   </p>
                   <p className="text-xs font-semibold text-[#526056]">
-                    {t(`status.${order.payment_status}`)}
+                    {order.payment_method === "online" && order.payment_app
+                      ? `Online (${order.payment_app})`
+                      : t(`status.${order.payment_status}`)}
                   </p>
                 </div>
               </div>
