@@ -373,6 +373,7 @@ export function placeCartOrders(params: {
   deliveryAddress: string;
   paymentMethod: PaymentMethod;
   paymentApp?: string;
+  paymentReference?: string | null;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
 }): { ok: boolean; orders: Order[]; error?: string } {
@@ -431,6 +432,7 @@ export function placeCartOrders(params: {
           : params.deliveryAddress.trim(),
       payment_method: params.paymentMethod,
       payment_app: isOnline ? params.paymentApp || null : null,
+      payment_reference: isOnline ? params.paymentReference || null : null,
       payment_status: isOnline ? "paid" : "cod_pending",
       razorpay_order_id: isOnline ? params.razorpayOrderId || null : null,
       razorpay_payment_id: isOnline ? params.razorpayPaymentId || null : null,
@@ -468,6 +470,35 @@ export function placeCartOrders(params: {
   state.carts[params.buyer.id] = [];
   saveState(state);
   return { ok: true, orders: createdOrders };
+}
+
+export function payExistingBulkOrder(params: {
+  orderId: string;
+  paymentApp: string;
+  paymentReference?: string | null;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+}): { ok: boolean; error?: string } {
+  const state = loadState();
+  const order = state.orders.find((o) => o.id === params.orderId);
+  if (!order) return { ok: false, error: "Order not found." };
+
+  order.payment_method = "online";
+  order.payment_status = "paid";
+  order.payment_app = params.paymentApp;
+  order.payment_reference = params.paymentReference || null;
+  order.razorpay_order_id = params.razorpayOrderId || null;
+  order.razorpay_payment_id = params.razorpayPaymentId || null;
+  order.cod_settlement = "not_applicable";
+
+  addNotification(
+    state,
+    order.seller_id,
+    "Bulk Order Paid Online",
+    `${order.buyer_name} paid ₹${order.total_amount} for ${order.qty_kg} kg ${order.variety} via ${params.paymentApp}.`
+  );
+  saveState(state);
+  return { ok: true };
 }
 
 export function updateOrderStatusByCoordinator(params: {

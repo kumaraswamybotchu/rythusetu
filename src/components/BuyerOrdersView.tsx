@@ -1,14 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Phone, Repeat2, ShoppingBag, Truck } from "lucide-react";
+import { CreditCard, Phone, Repeat2, ShoppingBag, Truck, X } from "lucide-react";
 import { EmptyState } from "./EmptyState";
 import { CropImage } from "./CropImage";
 import { OrderTimeline } from "./OrderTimeline";
 import { ResellModal } from "./ResellModal";
+import {
+  DEFAULT_BULK_PAYMENT,
+  PaymentModeSelector,
+  describeBulkPayment,
+  type BulkPaymentSelection,
+} from "./PaymentModeSelector";
+import { BulkPaymentModal } from "./BulkPaymentModal";
+import { getUpiAppById } from "./UpiAppSelector";
 import { useLanguage } from "./LanguageProvider";
 import { useMarketplace } from "./useMarketplace";
-import { createListing } from "@/lib/marketplace-api";
+import { createListing, payExistingBulkOrder } from "@/lib/marketplace-api";
 import { displayVariety, formatDate, formatInr } from "@/lib/format";
 import type { Order, ProduceCategory } from "@/types/marketplace";
 
@@ -16,6 +24,10 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
   const { lang, t } = useLanguage();
   const { state, profile } = useMarketplace();
   const [resellOrder, setResellOrder] = useState<Order | null>(null);
+  const [payingOrder, setPayingOrder] = useState<Order | null>(null);
+  const [bulkPayment, setBulkPayment] =
+    useState<BulkPaymentSelection>(DEFAULT_BULK_PAYMENT);
+  const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   if (!state || !profile) return null;
@@ -119,7 +131,12 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
                   </p>
                   <p className="text-xs font-semibold text-[#526056]">
                     {order.payment_method === "online" && order.payment_app
-                      ? `Online (${order.payment_app})`
+                      ? `${order.payment_app}${
+                          order.payment_reference &&
+                          !order.payment_app.includes(order.payment_reference)
+                            ? ` (Ref: ${order.payment_reference})`
+                            : ""
+                        }`
                       : t(`status.${order.payment_status}`)}
                   </p>
                 </div>
@@ -130,18 +147,37 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
                 fulfillment={order.fulfillment}
               />
 
-              {mode === "bulk" && order.order_status === "delivered" && (
-                <div className="mt-3">
-                  <button
-                    type="button"
-                    onClick={() => setResellOrder(order)}
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#F0FDFA] px-3.5 text-xs font-bold text-[#0F766E]"
-                  >
-                    <Repeat2 className="h-3.5 w-3.5" />
-                    <span>{t("bulk.resellFromOrder")}</span>
-                  </button>
-                </div>
-              )}
+              {mode === "bulk" &&
+                (order.order_status === "delivered" ||
+                  order.payment_method === "cod") && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {order.payment_method === "cod" &&
+                      order.order_status !== "delivered" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkPayment(DEFAULT_BULK_PAYMENT);
+                            setPayingOrder(order);
+                            setShowBulkConfirm(false);
+                          }}
+                          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F766E] px-3.5 text-xs font-bold text-white"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          <span>{t("bulk.payOnlineNow")}</span>
+                        </button>
+                      )}
+                    {order.order_status === "delivered" && (
+                      <button
+                        type="button"
+                        onClick={() => setResellOrder(order)}
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#F0FDFA] px-3.5 text-xs font-bold text-[#0F766E]"
+                      >
+                        <Repeat2 className="h-3.5 w-3.5" />
+                        <span>{t("bulk.resellFromOrder")}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
             </article>
           ))}
         </div>
@@ -191,6 +227,105 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
           defaultPhoto={resellOrder.photo_url}
           onClose={() => setResellOrder(null)}
           onSubmit={handleResellSubmit}
+        />
+      )}
+
+      {payingOrder && !showBulkConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E2E6DE] bg-white p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-[#1C241E]">
+                  {t("bulk.payOnlineNow")}
+                </h2>
+                <p className="text-xs text-[#526056]">
+                  {displayVariety(payingOrder.variety, state.daily_prices, lang)} ·{" "}
+                  {payingOrder.qty_kg} {t("common.kg")} ·{" "}
+                  {formatInr(payingOrder.total_amount)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayingOrder(null)}
+                aria-label={t("common.close")}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#E2E6DE] text-[#526056]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <PaymentModeSelector
+              selection={bulkPayment}
+              onChange={setBulkPayment}
+              codAllowed={false}
+              codUnavailableText=""
+              hideCod
+            />
+
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPayingOrder(null)}
+                className="min-h-11 flex-1 cursor-pointer rounded-lg border border-[#E2E6DE] text-sm font-semibold"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkConfirm(true)}
+                className="min-h-11 flex-[1.5] cursor-pointer rounded-lg bg-[#0F766E] text-sm font-bold text-white"
+              >
+                {`${t("consumer.payNow")} ${formatInr(payingOrder.total_amount)}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {payingOrder && showBulkConfirm && (
+        <BulkPaymentModal
+          selection={bulkPayment}
+          amountInr={payingOrder.total_amount}
+          deliveryFee={payingOrder.delivery_fee}
+          items={[
+            {
+              name: displayVariety(
+                payingOrder.variety,
+                state.daily_prices,
+                lang
+              ),
+              qtyKg: payingOrder.qty_kg,
+              amount: payingOrder.qty_kg * payingOrder.unit_price_per_kg,
+            },
+          ]}
+          processingText={t("bulk.demoProcessing")}
+          successText={t("bulk.demoPaymentSuccess")}
+          completeButtonLabel={t("consumer.completeDemoPayment")}
+          cancelLabel={t("common.cancel")}
+          onClose={() => {
+            setShowBulkConfirm(false);
+            setPayingOrder(null);
+          }}
+          onConfirmPayment={async () => {
+            const upi = getUpiAppById(bulkPayment.upiApp);
+            const { paymentApp, paymentReference } = describeBulkPayment(
+              bulkPayment,
+              upi.shortLabel
+            );
+            const res = payExistingBulkOrder({
+              orderId: payingOrder.id,
+              paymentApp,
+              paymentReference,
+            });
+            if (res.ok) {
+              setFeedback(`${t("bulk.demoPaymentSuccess")} — ${paymentApp}`);
+              window.setTimeout(() => {
+                setShowBulkConfirm(false);
+                setPayingOrder(null);
+              }, 900);
+            }
+            return res;
+          }}
         />
       )}
     </div>

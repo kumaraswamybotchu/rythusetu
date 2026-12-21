@@ -20,6 +20,13 @@ import {
   type UpiAppId,
 } from "./UpiAppSelector";
 import { UpiPaymentModal } from "./UpiPaymentModal";
+import {
+  DEFAULT_BULK_PAYMENT,
+  PaymentModeSelector,
+  describeBulkPayment,
+  type BulkPaymentSelection,
+} from "./PaymentModeSelector";
+import { BulkPaymentModal } from "./BulkPaymentModal";
 import { useLanguage } from "./LanguageProvider";
 import { useMarketplace } from "./useMarketplace";
 import { placeCartOrders, setCartItemQty } from "@/lib/marketplace-api";
@@ -42,8 +49,12 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("online");
   const [selectedUpiApp, setSelectedUpiApp] = useState<UpiAppId>("phonepe");
   const [customUpiId, setCustomUpiId] = useState("");
+  const [bulkPayment, setBulkPayment] =
+    useState<BulkPaymentSelection>(DEFAULT_BULK_PAYMENT);
   const [showUpiModal, setShowUpiModal] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
   const [paidAppLabel, setPaidAppLabel] = useState<string | null>(null);
+  const [paidRefLabel, setPaidRefLabel] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [orderDone, setOrderDone] = useState(false);
@@ -72,10 +83,26 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
   const grandTotal = subtotal + deliveryFee;
   const allAllowCod = rows.every((r) => r.listing.cod_enabled);
   const activeUpiApp = getUpiAppById(selectedUpiApp);
+  const activeBulkUpiApp = getUpiAppById(bulkPayment.upiApp);
   const showUpiApps = mode === "consumer" && paymentMethod === "online";
+  const isBulkMode = mode === "bulk";
+
+  const bulkButtonLabel = (() => {
+    if (bulkPayment.mode === "cod") return t("bulk.placeBulkOrderCod");
+    if (bulkPayment.mode === "upi") {
+      return `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} ${activeBulkUpiApp.shortLabel}`;
+    }
+    if (bulkPayment.mode === "bank_transfer") {
+      return `${t("bulk.confirmDemoTransfer")} ${bulkPayment.bankRail} ${t("bulk.transferWord")}`;
+    }
+    return bulkPayment.netBankingMethod === "demo_card"
+      ? `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} Card`
+      : `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} Net Banking`;
+  })();
 
   const completeOnlinePaymentAndOrder = async (
-    paymentAppLabel?: string
+    paymentAppLabel?: string,
+    paymentReference?: string | null
   ): Promise<{ ok: boolean; error?: string }> => {
     try {
       const orderRes = await fetch("/api/payments/create-order", {
@@ -116,6 +143,7 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         deliveryAddress: address,
         paymentMethod: "online",
         paymentApp: paymentAppLabel,
+        paymentReference: paymentReference || null,
         razorpayOrderId: verifyData.orderId,
         razorpayPaymentId: verifyData.paymentId,
       });
@@ -124,9 +152,8 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         return { ok: false, error: result.error || "Could not place order." };
       }
 
-      if (paymentAppLabel) {
-        setPaidAppLabel(paymentAppLabel);
-      }
+      setPaidAppLabel(paymentAppLabel || null);
+      setPaidRefLabel(paymentReference || null);
       return { ok: true };
     } catch {
       return { ok: false, error: "Network error while placing order. Please try again." };
@@ -142,6 +169,34 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
       setError("Please enter a delivery address.");
       return;
     }
+
+    if (isBulkMode) {
+      if (bulkPayment.mode === "cod") {
+        if (!allAllowCod) {
+          setError(t("consumer.codUnavailable"));
+          return;
+        }
+        setSubmitting(true);
+        const result = placeCartOrders({
+          buyer: profile,
+          fulfillment,
+          deliveryAddress: address,
+          paymentMethod: "cod",
+        });
+        setSubmitting(false);
+        if (!result.ok) {
+          setError(result.error || "Could not place order.");
+        } else {
+          setPaidAppLabel(null);
+          setPaidRefLabel(null);
+          setOrderDone(true);
+        }
+        return;
+      }
+      setShowBulkModal(true);
+      return;
+    }
+
     if (paymentMethod === "cod" && !allAllowCod) {
       setError(t("consumer.codUnavailable"));
       return;
@@ -154,16 +209,6 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
 
     setSubmitting(true);
     try {
-      if (paymentMethod === "online") {
-        const res = await completeOnlinePaymentAndOrder();
-        if (!res.ok) {
-          setError(res.error || "Unable to complete payment.");
-        } else {
-          setOrderDone(true);
-        }
-        return;
-      }
-
       const result = placeCartOrders({
         buyer: profile,
         fulfillment,
@@ -175,6 +220,7 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         setError(result.error || "Could not place order.");
       } else {
         setPaidAppLabel(null);
+        setPaidRefLabel(null);
         setOrderDone(true);
       }
     } catch {
@@ -193,7 +239,10 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
         </h1>
         {paidAppLabel && (
           <p className="mt-2 inline-flex rounded-full border border-[#C8E6C9] bg-[#E8F5E9] px-3 py-1 text-xs font-semibold text-[#1B5E20]">
-            {t("consumer.paidViaLabel")}: Online ({paidAppLabel})
+            {t("consumer.paidViaLabel")}: {paidAppLabel}
+            {paidRefLabel && !paidAppLabel.includes(paidRefLabel)
+              ? ` (Ref: ${paidRefLabel})`
+              : ""}
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-3">
@@ -399,81 +448,93 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
               <h2 className="mb-3 text-base font-bold text-[#1C241E]">
                 {t("consumer.paymentTitle")}
               </h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 ${
-                    paymentMethod === "online"
-                      ? "bg-[#F7F8F5]"
-                      : "border-[#E2E6DE]"
-                  }`}
-                  style={
-                    paymentMethod === "online"
-                      ? { borderColor: accentHex }
-                      : undefined
-                  }
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === "online"}
-                    onChange={() => setPaymentMethod("online")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <p className="flex items-center gap-1.5 text-sm font-bold text-[#1C241E]">
-                      <CreditCard className="h-4 w-4" />
-                      {t("consumer.onlinePayment")}
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#526056]">
-                      {t("consumer.onlinePaymentDesc")}
-                    </p>
-                  </div>
-                </label>
 
-                <label
-                  className={`flex items-start gap-3 rounded-xl border-2 p-3.5 ${
-                    allAllowCod
-                      ? "cursor-pointer"
-                      : "cursor-not-allowed opacity-60"
-                  } ${paymentMethod === "cod" ? "bg-[#F7F8F5]" : "border-[#E2E6DE]"}`}
-                  style={
-                    paymentMethod === "cod"
-                      ? { borderColor: accentHex }
-                      : undefined
-                  }
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    disabled={!allAllowCod}
-                    checked={paymentMethod === "cod"}
-                    onChange={() => setPaymentMethod("cod")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <p className="flex items-center gap-1.5 text-sm font-bold text-[#1C241E]">
-                      <Banknote className="h-4 w-4" />
-                      {t("consumer.codPayment")}
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#526056]">
-                      {allAllowCod
-                        ? t("consumer.codPaymentDesc")
-                        : t("consumer.codUnavailable")}
-                    </p>
-                  </div>
-                </label>
-              </div>
-
-              {showUpiApps && (
-                <UpiAppSelector
-                  selectedApp={selectedUpiApp}
-                  onSelectApp={setSelectedUpiApp}
-                  customUpiId={customUpiId}
-                  onCustomUpiIdChange={setCustomUpiId}
-                  title={t("consumer.selectUpiApp")}
-                  otherUpiLabel={t("consumer.otherUpiId")}
-                  otherUpiPlaceholder={t("consumer.otherUpiPlaceholder")}
+              {isBulkMode ? (
+                <PaymentModeSelector
+                  selection={bulkPayment}
+                  onChange={setBulkPayment}
+                  codAllowed={allAllowCod}
+                  codUnavailableText={t("consumer.codUnavailable")}
                 />
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 ${
+                        paymentMethod === "online"
+                          ? "bg-[#F7F8F5]"
+                          : "border-[#E2E6DE]"
+                      }`}
+                      style={
+                        paymentMethod === "online"
+                          ? { borderColor: accentHex }
+                          : undefined
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="payment"
+                        checked={paymentMethod === "online"}
+                        onChange={() => setPaymentMethod("online")}
+                        className="mt-1"
+                      />
+                      <div>
+                        <p className="flex items-center gap-1.5 text-sm font-bold text-[#1C241E]">
+                          <CreditCard className="h-4 w-4" />
+                          {t("consumer.onlinePayment")}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#526056]">
+                          {t("consumer.onlinePaymentDesc")}
+                        </p>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`flex items-start gap-3 rounded-xl border-2 p-3.5 ${
+                        allAllowCod
+                          ? "cursor-pointer"
+                          : "cursor-not-allowed opacity-60"
+                      } ${paymentMethod === "cod" ? "bg-[#F7F8F5]" : "border-[#E2E6DE]"}`}
+                      style={
+                        paymentMethod === "cod"
+                          ? { borderColor: accentHex }
+                          : undefined
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="payment"
+                        disabled={!allAllowCod}
+                        checked={paymentMethod === "cod"}
+                        onChange={() => setPaymentMethod("cod")}
+                        className="mt-1"
+                      />
+                      <div>
+                        <p className="flex items-center gap-1.5 text-sm font-bold text-[#1C241E]">
+                          <Banknote className="h-4 w-4" />
+                          {t("consumer.codPayment")}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#526056]">
+                          {allAllowCod
+                            ? t("consumer.codPaymentDesc")
+                            : t("consumer.codUnavailable")}
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {showUpiApps && (
+                    <UpiAppSelector
+                      selectedApp={selectedUpiApp}
+                      onSelectApp={setSelectedUpiApp}
+                      customUpiId={customUpiId}
+                      onCustomUpiIdChange={setCustomUpiId}
+                      title={t("consumer.selectUpiApp")}
+                      otherUpiLabel={t("consumer.otherUpiId")}
+                      otherUpiPlaceholder={t("consumer.otherUpiPlaceholder")}
+                    />
+                  )}
+                </>
               )}
             </section>
           </div>
@@ -512,19 +573,58 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
               disabled={submitting}
               className="mt-4 min-h-12 w-full cursor-pointer rounded-lg text-sm font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
               style={{
-                backgroundColor: showUpiApps ? activeUpiApp.borderHex : accentHex,
+                backgroundColor: showUpiApps
+                  ? activeUpiApp.borderHex
+                  : isBulkMode && bulkPayment.mode === "upi"
+                    ? activeBulkUpiApp.borderHex
+                    : accentHex,
               }}
             >
               {submitting
                 ? t("common.loading")
-                : showUpiApps
-                  ? `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} ${activeUpiApp.shortLabel}`
-                  : paymentMethod === "online"
-                    ? `${t("consumer.payNow")} ${formatInr(grandTotal)}`
+                : isBulkMode
+                  ? bulkButtonLabel
+                  : showUpiApps
+                    ? `${t("consumer.payLabel")} ${formatInr(grandTotal)} ${t("consumer.viaLabel")} ${activeUpiApp.shortLabel}`
                     : t("consumer.placeOrder")}
             </button>
           </aside>
         </form>
+      )}
+
+      {showBulkModal && (
+        <BulkPaymentModal
+          selection={bulkPayment}
+          amountInr={grandTotal}
+          deliveryFee={deliveryFee}
+          items={rows.map(({ item, listing }) => ({
+            name: displayVariety(listing.variety, state.daily_prices, lang),
+            qtyKg: item.qty_kg,
+            amount: item.qty_kg * listing.price_per_kg,
+          }))}
+          processingText={t("bulk.demoProcessing")}
+          successText={t("bulk.demoPaymentSuccess")}
+          completeButtonLabel={t("consumer.completeDemoPayment")}
+          cancelLabel={t("common.cancel")}
+          onClose={() => setShowBulkModal(false)}
+          onConfirmPayment={async () => {
+            const { paymentApp, paymentReference } = describeBulkPayment(
+              bulkPayment,
+              activeBulkUpiApp.shortLabel
+            );
+            const res = await completeOnlinePaymentAndOrder(
+              paymentApp,
+              paymentReference
+            );
+            if (res.ok) {
+              window.setTimeout(() => {
+                setShowBulkModal(false);
+                setOrderDone(true);
+              }, 900);
+            }
+            return res;
+          }}
+        />
       )}
 
       {showUpiModal && (
