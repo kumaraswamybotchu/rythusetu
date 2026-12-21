@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Phone, Repeat2, ShoppingBag, Truck } from "lucide-react";
 import { EmptyState } from "./EmptyState";
+import { CropImage } from "./CropImage";
 import { OrderTimeline } from "./OrderTimeline";
 import { ResellModal } from "./ResellModal";
 import { useLanguage } from "./LanguageProvider";
@@ -76,9 +77,10 @@ export function BuyerOrdersView({ mode }: { mode: "consumer" | "bulk" }) {
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <img
+                  <CropImage
                     src={order.photo_url}
                     alt={displayVariety(order.variety, state.daily_prices, lang)}
+                    variety={order.variety}
                     className="h-14 w-14 rounded-lg object-cover"
                   />
                   <div>

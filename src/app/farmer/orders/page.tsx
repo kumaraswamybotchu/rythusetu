@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Phone, ShoppingBag, MessageSquareQuote } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
+import { CropImage } from "@/components/CropImage";
 import { OrderTimeline } from "@/components/OrderTimeline";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
@@ -92,9 +93,10 @@ export default function FarmerOrdersPage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <img
+                    <CropImage
                       src={order.photo_url}
                       alt={displayVariety(order.variety, state.daily_prices, lang)}
+                      variety={order.variety}
                       className="h-14 w-14 rounded-lg object-cover"
                     />
                     <div>

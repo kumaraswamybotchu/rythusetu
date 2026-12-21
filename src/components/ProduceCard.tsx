@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { DailyPrice, ProduceListing } from "@/types/marketplace";
 import { displayVariety, formatInr } from "@/lib/format";
+import { CropImage } from "./CropImage";
 import { useLanguage } from "./LanguageProvider";
 
 const BULK_PRESETS = [25, 50, 100, 250];
@@ -51,9 +52,11 @@ export function ProduceCard({
   return (
     <article className="flex flex-col overflow-hidden rounded-xl border border-[#E2E6DE] bg-white">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#ECEFE8]">
-        <img
+        <CropImage
           src={listing.photo_url}
           alt={label}
+          variety={listing.variety}
+          category={listing.category}
           className="h-full w-full object-cover"
         />
         <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">

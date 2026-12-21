@@ -14,8 +14,7 @@ import type {
 } from "@/types/marketplace";
 import { DELIVERY_FEE_INR, categoryPhotoFallback, findHotspotById } from "./format";
 import { loadState, saveState } from "./demo-store";
-import { createSupabaseBrowserClient } from "./supabase/client";
-import { isSupabaseConfigured } from "./supabase/config";
+import { uploadProduceImage } from "./image-upload";
 
 function addNotification(
   state: MarketplaceState,
@@ -38,34 +37,8 @@ export function getMarketplaceState(): MarketplaceState {
   return loadState();
 }
 
-export async function uploadCropPhoto(file: File, ownerId: string): Promise<string> {
-  if (isSupabaseConfigured()) {
-    const supabase = createSupabaseBrowserClient();
-    if (supabase) {
-      const ext = file.name.split(".").pop() || "jpg";
-      const filePath = `${ownerId}/${Date.now()}.${ext}`;
-      const { error } = await supabase.storage
-        .from("crop-photos")
-        .upload(filePath, file, { upsert: true });
-      if (!error) {
-        const { data } = supabase.storage.from("crop-photos").getPublicUrl(filePath);
-        if (data?.publicUrl) return data.publicUrl;
-      }
-    }
-  }
-
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        resolve(reader.result);
-      } else {
-        reject(new Error("Could not read image file."));
-      }
-    };
-    reader.onerror = () => reject(new Error("Could not read image file."));
-    reader.readAsDataURL(file);
-  });
+export async function uploadCropPhoto(file: File): Promise<string> {
+  return uploadProduceImage(file);
 }
 
 export function createListing(params: {

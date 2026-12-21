@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Package, ShoppingBag, Wallet, ArrowRight } from "lucide-react";
 import { PriceBoard } from "@/components/PriceBoard";
+import { CropImage } from "@/components/CropImage";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
 import { displayVariety, formatDate, formatInr } from "@/lib/format";
@@ -108,9 +109,10 @@ export default function FarmerDashboardPage() {
                 className="flex flex-wrap items-center justify-between gap-3 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <img
+                  <CropImage
                     src={order.photo_url}
                     alt={displayVariety(order.variety, state.daily_prices, lang)}
+                    variety={order.variety}
                     className="h-11 w-11 rounded-lg object-cover"
                   />
                   <div>

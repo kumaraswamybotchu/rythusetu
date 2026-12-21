@@ -13,6 +13,7 @@ import {
   Truck,
 } from "lucide-react";
 import { EmptyState } from "./EmptyState";
+import { CropImage } from "./CropImage";
 import { useLanguage } from "./LanguageProvider";
 import { useMarketplace } from "./useMarketplace";
 import { placeCartOrders, setCartItemQty } from "@/lib/marketplace-api";
@@ -200,13 +201,15 @@ export function CartCheckoutView({ mode }: { mode: "consumer" | "bulk" }) {
                   className="flex flex-wrap items-center justify-between gap-3 p-4"
                 >
                   <div className="flex items-center gap-3">
-                    <img
+                    <CropImage
                       src={listing.photo_url}
                       alt={displayVariety(
                         listing.variety,
                         state.daily_prices,
                         lang
                       )}
+                      variety={listing.variety}
+                      category={listing.category}
                       className="h-16 w-16 rounded-lg object-cover"
                     />
                     <div>
