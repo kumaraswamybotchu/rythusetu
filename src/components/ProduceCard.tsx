@@ -27,6 +27,8 @@ export function ProduceCard({
   onOpenQuote,
   onOpenResell,
   isNew = false,
+  highlighted = false,
+  readOnly = false,
 }: {
   listing: ProduceListing;
   dailyPrices: DailyPrice[];
@@ -36,6 +38,8 @@ export function ProduceCard({
   onOpenQuote?: (listing: ProduceListing) => void;
   onOpenResell?: (listing: ProduceListing) => void;
   isNew?: boolean;
+  highlighted?: boolean;
+  readOnly?: boolean;
 }) {
   const { lang, t } = useLanguage();
   const minDefault = mode === "bulk" ? Math.min(25, listing.qty_available_kg) : 2;
@@ -52,7 +56,14 @@ export function ProduceCard({
   };
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-xl border border-[#E2E6DE] bg-white">
+    <article
+      id={`listing-${listing.id}`}
+      className={`flex flex-col overflow-hidden rounded-xl bg-white transition-shadow ${
+        highlighted
+          ? "border-2 border-[#1B5E20] ring-2 ring-[#C8E6C9]"
+          : "border border-[#E2E6DE]"
+      }`}
+    >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#ECEFE8]">
         <CropImage
           src={listing.photo_url}
@@ -145,7 +156,8 @@ export function ProduceCard({
           </div>
         )}
 
-        <div className="mt-auto pt-3">
+        {!readOnly && (
+          <div className="mt-auto pt-3">
           <div className="flex items-center gap-2">
             <div className="flex items-center rounded-lg border border-[#E2E6DE] bg-[#F7F8F5]">
               <input
@@ -210,6 +222,7 @@ export function ProduceCard({
             </div>
           )}
         </div>
+        )}
       </div>
     </article>
   );

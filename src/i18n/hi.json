@@ -217,6 +217,10 @@
     "allMandals": "सभी मंडल",
     "newBadge": "नया",
     "newProductToast": "नया उत्पाद जोड़ा गया",
+    "newItemFromToast": "नया उत्पाद:",
+    "farmerPreviewBanner": "उत्पाद प्रकाशित हुआ! उपभोक्ता बाज़ार प्रीव्यू",
+    "backToFarmerDashboard": "किसान डैशबोर्ड पर वापस जाएँ",
+    "viewNewItem": "नया उत्पाद देखें",
     "mandalSaved": "सेव हुआ"
   },
   "bulk": {

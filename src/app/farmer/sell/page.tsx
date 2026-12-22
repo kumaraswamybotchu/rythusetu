@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Camera,
   CheckCircle2,
@@ -24,6 +25,7 @@ function inferCategory(name: string): ProduceCategory {
 }
 
 export default function FarmerSellPage() {
+  const router = useRouter();
   const { t } = useLanguage();
   const { state, profile } = useMarketplace();
 
@@ -151,13 +153,16 @@ export default function FarmerSellPage() {
     const resolvedMandal = (mandal || profile.mandal || "").trim();
     const resolvedPhone = cleanPhone(phone) || profile.phone || "";
 
+    let createdId = "";
+    let createdMandal = resolvedMandal;
+
     const supabase = createSupabaseBrowserClient();
     if (supabase) {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        const { error: insertError } = await supabase
+        const { data: insertedRow, error: insertError } = await supabase
           .from("produce_listings")
           .insert({
             seller_id: user.id,
@@ -172,31 +177,41 @@ export default function FarmerSellPage() {
             cod_enabled: codEnabled,
             is_reseller_listing: false,
             status: "active",
-          });
+          })
+          .select("id, mandal")
+          .single();
         if (insertError) {
           setError(
             insertError.message || "Photo uploaded, but failed to save listing."
           );
           return;
         }
+        if (insertedRow) {
+          createdId = String(insertedRow.id);
+          createdMandal = String(insertedRow.mandal || resolvedMandal).trim();
+        }
       }
     }
 
-    createListing({
+    const localListing = createListing({
       seller: profile,
       category: resolvedCategory,
       variety: name,
       price_per_kg: numPrice,
       qty_available_kg: numQty,
       village: resolvedVillage,
-      mandal: resolvedMandal,
+      mandal: createdMandal,
       seller_phone: resolvedPhone,
       photo_url: finalPhotoUrl,
       cod_enabled: codEnabled,
     });
 
-    if (resolvedMandal && !profile.mandal.trim()) {
-      void updateProfileMandal(profile.id, resolvedMandal);
+    if (!createdId) {
+      createdId = localListing.id;
+    }
+
+    if (createdMandal && !profile.mandal.trim()) {
+      void updateProfileMandal(profile.id, createdMandal);
     }
 
     setProductName("");
@@ -205,6 +220,13 @@ export default function FarmerSellPage() {
     setCategoryOverride("");
     removePhoto();
     setSuccess(true);
+
+    // Navigate directly to Consumer Marketplace preview without ending the Farmer session.
+    router.push(
+      `/consumer/marketplace?new=${encodeURIComponent(
+        createdId
+      )}&mandal=${encodeURIComponent(createdMandal)}&from=farmer`
+    );
   };
 
   return (
