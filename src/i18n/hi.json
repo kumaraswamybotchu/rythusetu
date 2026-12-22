@@ -149,6 +149,8 @@
     "offerCodDesc": "खरीदार डिलीवरी पर ट्रांसपोर्टर को नकद दे सकते हैं; शाम को हिसाब होगा।",
     "publishListing": "बाज़ार में प्रकाशित करें",
     "listingPublished": "आपकी फसल बाज़ार में प्रकाशित हो गई।",
+    "listingPublishedLive": "उत्पाद जोड़ा गया और अब उपभोक्ता बाज़ार में लाइव है।",
+    "myListingsTitle": "मेरी लिस्टिंग",
     "groupingTitle": "नज़दीकी हॉटस्पॉट और साझा परिवहन",
     "groupingSub": "गाड़ी खर्च बाँटने के लिए अपने मंडल के किसानों के साथ लोड जोड़ें।",
     "startNewPool": "नया पूल शुरू करें",
@@ -217,10 +219,7 @@
     "allMandals": "सभी मंडल",
     "newBadge": "नया",
     "newProductToast": "नया उत्पाद जोड़ा गया",
-    "newItemFromToast": "नया उत्पाद:",
-    "farmerPreviewBanner": "उत्पाद प्रकाशित हुआ! उपभोक्ता बाज़ार प्रीव्यू",
-    "backToFarmerDashboard": "किसान डैशबोर्ड पर वापस जाएँ",
-    "viewNewItem": "नया उत्पाद देखें",
+    "newProductAvailableToast": "नया उत्पाद उपलब्ध है:",
     "mandalSaved": "सेव हुआ"
   },
   "bulk": {
