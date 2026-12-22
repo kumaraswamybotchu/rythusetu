@@ -17,7 +17,11 @@ import { createListing, updateProfileMandal } from "@/lib/marketplace-api";
 import { getCropFallbackImage, uploadProduceImage } from "@/lib/image-upload";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { MANDALS, cleanPhone, findCropByVariety, formatDate, formatInr } from "@/lib/format";
-import type { ProduceCategory } from "@/types/marketplace";
+import type {
+  ListingStatus,
+  ProduceCategory,
+  ProduceListing,
+} from "@/types/marketplace";
 
 function inferCategory(name: string): ProduceCategory {
   const lower = name.trim().toLowerCase();
@@ -46,6 +50,7 @@ export default function FarmerSellPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [returnedRows, setReturnedRows] = useState<ProduceListing[]>([]);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const deviceInputRef = useRef<HTMLInputElement>(null);
@@ -71,13 +76,18 @@ export default function FarmerSellPage() {
 
   const myListings = useMemo(() => {
     if (!state || !profile) return [];
-    return state.produce_listings
-      .filter((l) => l.seller_id === profile.id)
-      .sort(
-        (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
-  }, [state, profile]);
+    const map = new Map<string, ProduceListing>();
+    for (const item of state.produce_listings) {
+      if (item.seller_id === profile.id) map.set(item.id, item);
+    }
+    for (const item of returnedRows) {
+      map.set(item.id, item);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }, [state, profile, returnedRows]);
 
   if (!state || !profile) return null;
 
@@ -164,12 +174,13 @@ export default function FarmerSellPage() {
     const resolvedPhone = cleanPhone(phone) || profile.phone || "";
 
     const supabase = createSupabaseBrowserClient();
+    let insertedFromDb: ProduceListing | null = null;
     if (supabase) {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        const { error: insertError } = await supabase
+        const { data: insertedRow, error: insertError } = await supabase
           .from("produce_listings")
           .insert({
             seller_id: user.id,
@@ -184,17 +195,58 @@ export default function FarmerSellPage() {
             cod_enabled: codEnabled,
             is_reseller_listing: false,
             status: "active",
-          });
+          })
+          .select(
+            "id, seller_id, category, variety, price_per_kg, qty_available_kg, village, mandal, seller_phone, photo_url, cod_enabled, is_reseller_listing, status, created_at"
+          )
+          .single();
         if (insertError) {
           setError(
             insertError.message || "Photo uploaded, but failed to save listing."
           );
           return;
         }
+        if (insertedRow) {
+          const r = insertedRow as {
+            id: string;
+            seller_id: string;
+            category: ProduceCategory | null;
+            variety: string;
+            price_per_kg: number | string;
+            qty_available_kg: number | string;
+            village: string | null;
+            mandal: string | null;
+            seller_phone: string | null;
+            photo_url: string | null;
+            cod_enabled: boolean | null;
+            is_reseller_listing: boolean | null;
+            status: ListingStatus | null;
+            created_at: string;
+          };
+          insertedFromDb = {
+            id: r.id,
+            seller_id: r.seller_id,
+            seller_name: profile.full_name,
+            seller_role: "farmer",
+            seller_verified: profile.is_verified,
+            category: r.category === "fruits" ? "fruits" : "vegetables",
+            variety: r.variety,
+            price_per_kg: Number(r.price_per_kg) || numPrice,
+            qty_available_kg: Number(r.qty_available_kg) || numQty,
+            village: r.village || resolvedVillage,
+            mandal: (r.mandal || resolvedMandal).trim(),
+            seller_phone: r.seller_phone || resolvedPhone,
+            photo_url: r.photo_url || finalPhotoUrl,
+            cod_enabled: r.cod_enabled ?? codEnabled,
+            is_reseller_listing: Boolean(r.is_reseller_listing),
+            status: r.status || "active",
+            created_at: r.created_at || new Date().toISOString(),
+          };
+        }
       }
     }
 
-    createListing({
+    const localItem = createListing({
       seller: profile,
       category: resolvedCategory,
       variety: name,
@@ -205,6 +257,11 @@ export default function FarmerSellPage() {
       seller_phone: resolvedPhone,
       photo_url: finalPhotoUrl,
       cod_enabled: codEnabled,
+    });
+
+    setReturnedRows((prev) => {
+      const next = insertedFromDb || localItem;
+      return [next, ...prev.filter((item) => item.id !== next.id)];
     });
 
     if (resolvedMandal && !profile.mandal.trim()) {

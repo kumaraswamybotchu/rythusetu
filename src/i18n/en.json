@@ -149,7 +149,7 @@
     "offerCodDesc": "Allow buyers to pay cash to the transporter; settled at End of Day.",
     "publishListing": "Publish to Marketplace",
     "listingPublished": "Listing published to the marketplace.",
-    "listingPublishedLive": "Product added and is now live in the Consumer Marketplace.",
+    "listingPublishedLive": "Product added. It is now live in the Consumer Marketplace.",
     "myListingsTitle": "My Listings",
     "groupingTitle": "Nearby Hotspots & Shared Transport",
     "groupingSub": "Pool your harvest with farmers in your Mandal to split vehicle cost.",
@@ -219,7 +219,7 @@
     "allMandals": "All Mandals",
     "newBadge": "New",
     "newProductToast": "New product added in",
-    "newProductAvailableToast": "New product available:",
+    "newProductAvailableToast": "New product added:",
     "mandalSaved": "Saved"
   },
   "bulk": {
