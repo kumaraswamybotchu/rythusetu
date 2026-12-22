@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, type ReactNode } from "react";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 import { getRoleAccent } from "@/lib/format";
 import type { UserRole } from "@/types/marketplace";
 import { useMarketplace } from "./useMarketplace";
@@ -16,65 +15,33 @@ export interface PortalNavItem {
   badge?: number;
 }
 
-function PortalShellInner({
+export function PortalShell({
   role,
   navItems,
-  allowFarmerPreview = false,
   children,
 }: {
   role: UserRole;
   navItems: PortalNavItem[];
-  allowFarmerPreview?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { profile, ready } = useMarketplace();
   const { t } = useLanguage();
   const accent = getRoleAccent(role);
 
-  const isFarmerPreview =
-    allowFarmerPreview &&
-    role === "consumer" &&
-    pathname === "/consumer/marketplace" &&
-    searchParams.get("from") === "farmer" &&
-    profile?.role === "farmer";
-
   useEffect(() => {
     if (ready && !profile) {
       router.replace(`/login/${role}`);
-    } else if (ready && profile && profile.role !== role && !isFarmerPreview) {
+    } else if (ready && profile && profile.role !== role) {
       router.replace(getRoleAccent(profile.role).homePath);
     }
-  }, [ready, profile, role, router, isFarmerPreview]);
+  }, [ready, profile, role, router]);
 
-  if (!ready || !profile || (profile.role !== role && !isFarmerPreview)) {
+  if (!ready || !profile || profile.role !== role) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-[#526056]">
         {t("common.loading")}
-      </div>
-    );
-  }
-
-  if (isFarmerPreview) {
-    return (
-      <div className="mx-auto max-w-7xl space-y-4 px-4 pb-12 pt-5 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C8E6C9] bg-[#E8F5E9] px-4 py-3 text-sm text-[#1B5E20]">
-          <span className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="h-5 w-5 shrink-0" />
-            <span>{t("consumer.farmerPreviewBanner")}</span>
-          </span>
-          <Link
-            href="/farmer/dashboard"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#1B5E20] px-4 text-xs font-bold text-white hover:bg-[#144718]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>{t("consumer.backToFarmerDashboard")}</span>
-          </Link>
-        </div>
-
-        {children}
       </div>
     );
   }
@@ -173,24 +140,5 @@ function PortalShellInner({
         </div>
       </nav>
     </div>
-  );
-}
-
-export function PortalShell(props: {
-  role: UserRole;
-  navItems: PortalNavItem[];
-  allowFarmerPreview?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-[#526056]">
-          Loading...
-        </div>
-      }
-    >
-      <PortalShellInner {...props} />
-    </Suspense>
   );
 }

@@ -1,21 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Camera,
   CheckCircle2,
   ChevronDown,
   ImagePlus,
+  MapPin,
   Sprout,
   Trash2,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useMarketplace } from "@/components/useMarketplace";
+import { CropImage } from "@/components/CropImage";
 import { createListing, updateProfileMandal } from "@/lib/marketplace-api";
 import { getCropFallbackImage, uploadProduceImage } from "@/lib/image-upload";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { MANDALS, cleanPhone, findCropByVariety, formatInr } from "@/lib/format";
+import { MANDALS, cleanPhone, findCropByVariety, formatDate, formatInr } from "@/lib/format";
 import type { ProduceCategory } from "@/types/marketplace";
 
 function inferCategory(name: string): ProduceCategory {
@@ -25,7 +26,6 @@ function inferCategory(name: string): ProduceCategory {
 }
 
 export default function FarmerSellPage() {
-  const router = useRouter();
   const { t } = useLanguage();
   const { state, profile } = useMarketplace();
 
@@ -34,7 +34,7 @@ export default function FarmerSellPage() {
   const [price, setPrice] = useState("");
   const [qty, setQty] = useState("");
 
-  // Optional fields collapsed under "More options (optional)" with safe defaults.
+  // Optional fields with safe defaults.
   const [categoryOverride, setCategoryOverride] = useState<"" | ProduceCategory>("");
   const [village, setVillage] = useState("");
   const [mandal, setMandal] = useState("");
@@ -68,6 +68,16 @@ export default function FarmerSellPage() {
     if (!state || !productName.trim()) return undefined;
     return findCropByVariety(state.daily_prices, productName);
   }, [state, productName]);
+
+  const myListings = useMemo(() => {
+    if (!state || !profile) return [];
+    return state.produce_listings
+      .filter((l) => l.seller_id === profile.id)
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+  }, [state, profile]);
 
   if (!state || !profile) return null;
 
@@ -153,16 +163,13 @@ export default function FarmerSellPage() {
     const resolvedMandal = (mandal || profile.mandal || "").trim();
     const resolvedPhone = cleanPhone(phone) || profile.phone || "";
 
-    let createdId = "";
-    let createdMandal = resolvedMandal;
-
     const supabase = createSupabaseBrowserClient();
     if (supabase) {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        const { data: insertedRow, error: insertError } = await supabase
+        const { error: insertError } = await supabase
           .from("produce_listings")
           .insert({
             seller_id: user.id,
@@ -177,60 +184,44 @@ export default function FarmerSellPage() {
             cod_enabled: codEnabled,
             is_reseller_listing: false,
             status: "active",
-          })
-          .select("id, mandal")
-          .single();
+          });
         if (insertError) {
           setError(
             insertError.message || "Photo uploaded, but failed to save listing."
           );
           return;
         }
-        if (insertedRow) {
-          createdId = String(insertedRow.id);
-          createdMandal = String(insertedRow.mandal || resolvedMandal).trim();
-        }
       }
     }
 
-    const localListing = createListing({
+    createListing({
       seller: profile,
       category: resolvedCategory,
       variety: name,
       price_per_kg: numPrice,
       qty_available_kg: numQty,
       village: resolvedVillage,
-      mandal: createdMandal,
+      mandal: resolvedMandal,
       seller_phone: resolvedPhone,
       photo_url: finalPhotoUrl,
       cod_enabled: codEnabled,
     });
 
-    if (!createdId) {
-      createdId = localListing.id;
+    if (resolvedMandal && !profile.mandal.trim()) {
+      void updateProfileMandal(profile.id, resolvedMandal);
     }
 
-    if (createdMandal && !profile.mandal.trim()) {
-      void updateProfileMandal(profile.id, createdMandal);
-    }
-
+    // Stay in the Farmer module: reset form & preview, show inline success.
     setProductName("");
     setPrice("");
     setQty("");
     setCategoryOverride("");
     removePhoto();
     setSuccess(true);
-
-    // Navigate directly to Consumer Marketplace preview without ending the Farmer session.
-    router.push(
-      `/consumer/marketplace?new=${encodeURIComponent(
-        createdId
-      )}&mandal=${encodeURIComponent(createdMandal)}&from=farmer`
-    );
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#1C241E]">
           {t("farmer.sellTitle")}
@@ -239,9 +230,12 @@ export default function FarmerSellPage() {
       </div>
 
       {success && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#C8E6C9] bg-[#E8F5E9] px-4 py-3 text-sm font-semibold text-[#1B5E20]">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-[#C8E6C9] bg-[#E8F5E9] px-4 py-3 text-sm font-semibold text-[#1B5E20]"
+        >
           <CheckCircle2 className="h-5 w-5 shrink-0" />
-          <span>{t("farmer.listingPublished")}</span>
+          <span>{t("farmer.listingPublishedLive")}</span>
         </div>
       )}
 
@@ -523,6 +517,53 @@ export default function FarmerSellPage() {
             : t("farmer.publishListing")}
         </button>
       </form>
+
+      {myListings.length > 0 && (
+        <section className="rounded-xl border border-[#E2E6DE] bg-white p-4 sm:p-5">
+          <h2 className="mb-3 text-lg font-bold text-[#1C241E]">
+            {t("farmer.myListingsTitle")} ({myListings.length})
+          </h2>
+          <div className="divide-y divide-[#E2E6DE]">
+            {myListings.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
+                <div className="flex items-center gap-3">
+                  <CropImage
+                    src={item.photo_url}
+                    alt={item.variety}
+                    variety={item.variety}
+                    category={item.category}
+                    className="h-12 w-12 rounded-lg object-cover"
+                  />
+                  <div>
+                    <p className="text-sm font-bold text-[#1C241E]">
+                      {item.variety}
+                    </p>
+                    <p className="flex items-center gap-1 text-xs text-[#526056]">
+                      <MapPin className="h-3 w-3" />
+                      <span>
+                        {item.mandal || item.village} ·{" "}
+                        {formatDate(item.created_at)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-bold text-[#1B5E20]">
+                    {formatInr(item.price_per_kg)}
+                    {t("common.perKg")}
+                  </p>
+                  <p className="text-xs text-[#526056]">
+                    {item.qty_available_kg} {t("common.kg")}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

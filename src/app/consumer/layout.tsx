@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { Bell, ShoppingBag, ShoppingCart, Store, User } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/PortalShell";
-import { ConsumerLiveRedirectListener } from "@/components/ConsumerLiveRedirectListener";
 import { useMarketplace } from "@/components/useMarketplace";
 
 export default function ConsumerLayout({ children }: { children: ReactNode }) {
@@ -47,8 +46,7 @@ export default function ConsumerLayout({ children }: { children: ReactNode }) {
   ];
 
   return (
-    <PortalShell role="consumer" navItems={navItems} allowFarmerPreview>
-      <ConsumerLiveRedirectListener />
+    <PortalShell role="consumer" navItems={navItems}>
       {children}
     </PortalShell>
   );
